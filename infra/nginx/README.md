@@ -5,6 +5,9 @@ The Go image service validates signed `/stream/` URLs and sends
 expires. Nginx uses the full signed URL as its cache key. Only successful
 image responses are cached. Do not enable stale responses or remove the
 `expires` and `sig` query parameters from the key.
+Browsers receive `Cache-Control: private, no-store`: only Nginx keeps the
+image, because a browser could otherwise cache a HIT past the signed URL's
+deadline.
 
 On the API host, install `photo-cache.conf` as
 `/etc/nginx/conf.d/photo-cache.conf` and `photo-stream.inc` as

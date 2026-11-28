@@ -18,18 +18,21 @@ fun Image.toPayload(
     uploader: ServiceUser?,
     apiBaseUrl: String,
 ): ImagePayload {
-    val isLegacy = encryptedKey == null
-    val imageUrl = if (isLegacy) originalUrl else "${apiBaseUrl.trimEnd('/')}/api/images/$objectKey"
+    // 공개 원본도 같은 조회 경로로 보내 캐시한다. 예전 썸네일 키는 이 경로에 매핑되지 않는다.
+    val streamViaApi = encryptedKey != null || objectKey.startsWith(ORIGINAL_OBJECT_PREFIX)
+    val imageUrl = if (streamViaApi) "${apiBaseUrl.trimEnd('/')}/api/images/$objectKey" else originalUrl
     return ImagePayload(
         id = requireNotNull(id),
         originalUrl = imageUrl,
         thumbnailUrl =
             when {
                 thumbnailUrl.isNullOrBlank() -> imageUrl
-                isLegacy -> thumbnailUrl
-                else -> "$imageUrl/thumbnail"
+                streamViaApi -> "$imageUrl/thumbnail"
+                else -> thumbnailUrl
             },
         uploader = uploader?.toPayload(),
         createdAt = requireNotNull(createdAt),
     )
 }
+
+private const val ORIGINAL_OBJECT_PREFIX = "original/"

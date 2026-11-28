@@ -2,15 +2,17 @@
 
 package udumeoli.tripphoto.auth.service
 
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
-import org.springframework.web.client.RestTemplate
+import org.springframework.web.client.RestClientResponseException
 import udumeoli.tripphoto.auth.entity.OAuth2Provider
 
 @Component
 class KakaoTokenValidator(
-    private val restTemplate: RestTemplate = RestTemplate(),
+    @Qualifier("socialLoginRestClient") private val restClient: RestClient,
 ) : SocialTokenValidator {
     companion object {
         private const val KAKAO_TOKEN_INFO_URL = "https://kapi.kakao.com/v1/user/access_token_info"
@@ -29,57 +31,45 @@ class KakaoTokenValidator(
 
     private fun validateTokenInfo(accessToken: String) {
         try {
-            val headers = org.springframework.http.HttpHeaders()
-            headers.set("Authorization", "Bearer $accessToken")
-
-            val entity = org.springframework.http.HttpEntity<String>(headers)
-            val response =
-                restTemplate.exchange(
-                    KAKAO_TOKEN_INFO_URL,
-                    org.springframework.http.HttpMethod.GET,
-                    entity,
-                    Map::class.java,
-                )
-
-            // 200 OK가 아니면 예외 발생
-            if (!response.statusCode.is2xxSuccessful) {
+            restClient
+                .get()
+                .uri(KAKAO_TOKEN_INFO_URL)
+                .headers { it.setBearerAuth(accessToken) }
+                .retrieve()
+                .toBodilessEntity()
+        } catch (e: RestClientResponseException) {
+            if (e.statusCode == HttpStatus.UNAUTHORIZED || e.statusCode == HttpStatus.BAD_REQUEST) {
                 throw AuthException(
                     AuthErrorCode.INVALID_TOKEN,
                     HttpStatus.UNAUTHORIZED,
                     "error.auth.kakao-token-invalid",
+                    e,
                 )
             }
+            throw unavailable(e)
         } catch (e: RestClientException) {
-            throw AuthException(
-                AuthErrorCode.INVALID_TOKEN,
-                HttpStatus.UNAUTHORIZED,
-                "error.auth.kakao-token-invalid",
-                e,
-            )
+            throw unavailable(e)
         }
     }
 
+    private fun unavailable(cause: Throwable) =
+        AuthException(
+            AuthErrorCode.EXTERNAL_API_ERROR,
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "error.auth.kakao-user-unavailable",
+            cause,
+        )
+
     private fun fetchUserInfo(accessToken: String): SocialProfile {
         try {
-            val headers = org.springframework.http.HttpHeaders()
-            headers.set("Authorization", "Bearer $accessToken")
-
-            val entity = org.springframework.http.HttpEntity<String>(headers)
-            val response =
-                restTemplate.exchange(
-                    KAKAO_USER_INFO_URL,
-                    org.springframework.http.HttpMethod.GET,
-                    entity,
-                    Map::class.java,
-                )
-
             val body =
-                response.body
-                    ?: throw AuthException(
-                        AuthErrorCode.EXTERNAL_API_ERROR,
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                        "error.auth.kakao-user-unavailable",
-                    )
+                restClient
+                    .get()
+                    .uri(KAKAO_USER_INFO_URL)
+                    .headers { it.setBearerAuth(accessToken) }
+                    .retrieve()
+                    .body(Map::class.java)
+                    ?: throw unavailable(IllegalStateException("Missing Kakao user info"))
 
             val providerUserId =
                 body["id"]?.toString()

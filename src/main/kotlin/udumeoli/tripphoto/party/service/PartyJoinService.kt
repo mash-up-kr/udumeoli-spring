@@ -32,13 +32,19 @@ class PartyJoinService(
         currentUserId: Long,
         inviteCode: String,
     ): PartyPayload {
-        // 정원 초과 동시 참여를 막으려면 검사부터 저장까지 팟 행을 잠근 채로 진행해야 한다
-        val party = resolveInvitedParty(currentUserId, inviteCode, partyRepository::findByInviteCodeForUpdate)
-        val partyId = requireNotNull(party.id)
-        if (partyCopyService.isCampaignSource(partyId)) {
+        // 복사 원본은 변경하지 않으므로 잠금 없이 확인한다.
+        val invitedParty = resolveInvitedParty(currentUserId, inviteCode, partyRepository::findByInviteCode)
+        if (partyCopyService.isCampaignSource(requireNotNull(invitedParty.id))) {
             return partyCopyService.copyParty(currentUserId, inviteCode)
         }
 
+        // 일반 참여는 정원 확인부터 저장까지 같은 팟 행을 잠가 동시 초과 참여를 막는다.
+        val party =
+            partyRepository
+                .findByInviteCodeForUpdate(inviteCode)
+                ?.takeIf { it.id == invitedParty.id }
+                ?: throw GraphQlDomainException(GraphQlErrorCode.INVALID_INVITE_CODE, MessageKeys.Invite.NOT_FOUND)
+        val partyId = requireNotNull(party.id)
         rejectIfAlreadyJoined(partyId, currentUserId)
 
         requirePartyCapacity(partyMemberRepository.countByPartyId(partyId))

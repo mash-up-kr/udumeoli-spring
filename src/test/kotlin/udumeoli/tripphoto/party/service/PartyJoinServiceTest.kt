@@ -69,12 +69,13 @@ class PartyJoinServiceTest {
 
         every { userService.getCurrentUser(7L) } returns member
         every { joinPartyRateLimiter.check(7L) } just Runs
-        every { partyRepository.findByInviteCodeForUpdate("abc123") } returns party()
+        every { partyRepository.findByInviteCode("abc123") } returns party()
         every { partyCopyService.isCampaignSource(10L) } returns true
         every { partyCopyService.copyParty(7L, "abc123") } returns copied
 
         assertThat(service.joinParty(7L, "abc123")).isSameAs(copied)
         verify(exactly = 1) { partyCopyService.copyParty(7L, "abc123") }
+        verify(exactly = 0) { partyRepository.findByInviteCodeForUpdate(any()) }
         verify(exactly = 0) { partyMemberRepository.save(any<PartyMember>()) }
     }
 
@@ -87,6 +88,7 @@ class PartyJoinServiceTest {
 
         every { userService.getCurrentUser(2L) } returns member
         every { joinPartyRateLimiter.check(2L) } just Runs
+        every { partyRepository.findByInviteCode("abc123") } returns party
         every { partyRepository.findByInviteCodeForUpdate("abc123") } returns party
         every { partyMemberRepository.existsByPartyIdAndServiceUserId(10L, 2L) } returns false
         every { partyMemberRepository.countByPartyId(10L) } returns 1
@@ -105,6 +107,7 @@ class PartyJoinServiceTest {
         assertThat(savedMemberSlot.captured.partyId).isEqualTo(10)
         assertThat(savedMemberSlot.captured.serviceUserId).isEqualTo(2)
         verify { joinPartyRateLimiter.check(2L) }
+        verify(exactly = 1) { partyRepository.findByInviteCodeForUpdate("abc123") }
     }
 
     @Test
@@ -113,6 +116,7 @@ class PartyJoinServiceTest {
 
         every { userService.getCurrentUser(2L) } returns member
         every { joinPartyRateLimiter.check(2L) } just Runs
+        every { partyRepository.findByInviteCode("abc123") } returns party()
         every { partyRepository.findByInviteCodeForUpdate("abc123") } returns party()
         every { partyMemberRepository.existsByPartyIdAndServiceUserId(10L, 2L) } returns true
 
@@ -128,11 +132,26 @@ class PartyJoinServiceTest {
     }
 
     @Test
+    fun `일반 팟 코드가 잠금 전 무효화되면 참여하지 않는다`() {
+        every { userService.getCurrentUser(7L) } returns user(7, "멤버")
+        every { joinPartyRateLimiter.check(7L) } just Runs
+        every { partyRepository.findByInviteCode("abc123") } returns party()
+        every { partyRepository.findByInviteCodeForUpdate("abc123") } returns null
+
+        val thrown = catchThrowable { partyJoinService.joinParty(7L, "abc123") }
+
+        assertThat(thrown).isInstanceOf(GraphQlDomainException::class.java)
+        assertThat((thrown as GraphQlDomainException).code).isEqualTo(GraphQlErrorCode.INVALID_INVITE_CODE)
+        verify(exactly = 0) { partyMemberRepository.save(any<PartyMember>()) }
+    }
+
+    @Test
     fun `여행팟 정원이 가득 차면 초대코드 참여를 거절한다`() {
         val member = user(7, "멤버")
 
         every { userService.getCurrentUser(7L) } returns member
         every { joinPartyRateLimiter.check(7L) } just Runs
+        every { partyRepository.findByInviteCode("abc123") } returns party()
         every { partyRepository.findByInviteCodeForUpdate("abc123") } returns party()
         every { partyMemberRepository.existsByPartyIdAndServiceUserId(10L, 7L) } returns false
         every { partyMemberRepository.countByPartyId(10L) } returns PartyJoinService.MAX_PARTY_MEMBERS

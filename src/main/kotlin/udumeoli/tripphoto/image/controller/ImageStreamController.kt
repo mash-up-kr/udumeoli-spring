@@ -29,6 +29,16 @@ class ImageStreamController(
         @PathVariable fileName: String,
     ): ResponseEntity<Void> = createRedirect("original/$fileName", "thumb")
 
+    @GetMapping("/api/images/original/campaign/{fileName}")
+    fun redirectCampaignOriginal(
+        @PathVariable fileName: String,
+    ): ResponseEntity<Void> = createRedirect("original/campaign/$fileName", "original")
+
+    @GetMapping("/api/images/original/campaign/{fileName}/thumbnail")
+    fun redirectCampaignThumbnail(
+        @PathVariable fileName: String,
+    ): ResponseEntity<Void> = createRedirect("original/campaign/$fileName", "thumb")
+
     private fun createRedirect(
         objectKey: String,
         type: String,

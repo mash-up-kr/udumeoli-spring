@@ -13,16 +13,17 @@ class ImagePayloadTest {
         val image =
             Image(
                 id = 1,
-                objectKey = "original/campaign.jpg",
-                originalUrl = "https://storage.example/original/campaign.jpg",
+                objectKey = "original/campaign/photo.jpg",
+                originalUrl = "https://storage.example/original/campaign/photo.jpg",
                 thumbnailUrl = "https://storage.example/thumb_1.jpg",
                 createdAt = now,
             )
 
         val payload = image.toPayload(null, "https://api.example/")
 
-        assertThat(payload.originalUrl).isEqualTo("https://api.example/api/images/original/campaign.jpg")
-        assertThat(payload.thumbnailUrl).isEqualTo("https://api.example/api/images/original/campaign.jpg/thumbnail")
+        assertThat(payload.originalUrl).isEqualTo("https://api.example/api/images/original/campaign/photo.jpg")
+        assertThat(payload.thumbnailUrl)
+            .isEqualTo("https://api.example/api/images/original/campaign/photo.jpg/thumbnail")
     }
 
     @Test

@@ -63,6 +63,34 @@ class JwtGraphQlSecurityIntegrationTest {
     }
 
     @Test
+    fun `문서 캐시가 채워진 뒤에도 사용자 정보와 인증은 요청마다 확인한다`() {
+        val first = serviceUserRepository.save(ServiceUser(nickname = "첫 회원", profileImage = 1L))
+        val second = serviceUserRepository.save(ServiceUser(nickname = "둘째 회원", profileImage = 1L))
+        val query = """{"query":"{ me { nickname } }"}"""
+        listOf(first, second, first.copy(nickname = "바뀐 이름")).forEach { user ->
+            serviceUserRepository.save(user)
+            val token = jwtTokenService.issueTokenPair(requireNotNull(user.id)).response.accessToken
+            mockMvc
+                .post("/graphql") {
+                    header("Authorization", "Bearer $token")
+                    contentType = MediaType.APPLICATION_JSON
+                    content = query
+                }.andExpect {
+                    status { isOk() }
+                    jsonPath("$.data.me.nickname") { value(user.nickname) }
+                }
+        }
+        mockMvc
+            .post("/graphql") {
+                contentType = MediaType.APPLICATION_JSON
+                content = query
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.errors[0].extensions.classification") { value("UNAUTHORIZED") }
+            }
+    }
+
+    @Test
     fun `Bearer access token이 없으면 GraphQL 요청을 거절한다`() {
         mockMvc
             .post("/graphql") {

@@ -65,3 +65,6 @@ infra/terraform/*.auto.tfvars
 /tests/k6/.runtime/
 
 /tests/k6/__pycache__/
+
+### Local load test reports and samples ###
+/tests/k6/results/

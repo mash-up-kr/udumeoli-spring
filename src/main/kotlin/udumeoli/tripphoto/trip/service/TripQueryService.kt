@@ -8,7 +8,6 @@ import udumeoli.tripphoto.common.graphql.GraphQlErrorCode
 import udumeoli.tripphoto.image.dto.toPayload
 import udumeoli.tripphoto.image.entity.Image
 import udumeoli.tripphoto.party.service.PartyQueryService
-import udumeoli.tripphoto.trip.dto.RegionMemberSlotPayload
 import udumeoli.tripphoto.trip.dto.TripPayload
 import udumeoli.tripphoto.trip.dto.TripRecordPayload
 import udumeoli.tripphoto.trip.dto.TripStatsPayload
@@ -64,31 +63,27 @@ class TripQueryService(
         currentUserId: Long,
         partyId: Long,
     ): List<VisitedRegionPayload> {
-        val trips = memberTrips(currentUserId, partyId)
-        if (trips.isEmpty()) {
-            return emptyList()
+        val rows = tripRepository.findVisitedRegionRows(currentUserId, partyId)
+        if (rows.isEmpty()) {
+            throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.login.required")
         }
-
-        val bundle = tripRecordReader.read(trips.ids())
-        val myTripIds = bundle.recordedTripIdsOf(currentUserId)
-        // 자리는 팟 멤버 전원 몫이라, 사진을 올린 적 없는 멤버까지 읽어야 한다.
-        val memberIds = partyQueryService.memberUserIdsInJoinOrder(partyId)
-        val usersById = usersById(memberIds + bundle.uploaderIds)
-        val members = memberIds.mapNotNull { usersById[it] }
-
-        // 지역마다 핀이 하나라 그룹으로 묶을 게 없다 — 핀 하나가 곧 카드 하나다.
-        return trips.sortedWith(LATEST_FIRST).map { trip ->
-            val tripId = requireNotNull(trip.id)
-            val slots = memberSlots(members, bundle.latestImageByMember(listOf(tripId)), usersById, apiBaseUrl)
-
-            VisitedRegionPayload(
-                regionCode = trip.regionCode,
-                memberCount = members.size,
-                recordedMemberCount = slots.count { it.image != null },
-                slots = slots,
-                hasUnrecordedTrip = tripId !in myTripIds,
-            )
+        if (!rows.first().authorized) {
+            throw GraphQlDomainException(GraphQlErrorCode.FORBIDDEN, "error.party.members-only")
         }
+        return rows
+            .filter { it.region != null }
+            .groupBy { requireNotNull(it.region).tripId }
+            .values
+            .map { regionRows ->
+                val slots = regionRows.mapNotNull { it.slot }
+                VisitedRegionPayload(
+                    regionCode = requireNotNull(regionRows.first().region).regionCode,
+                    memberCount = slots.size,
+                    recordedMemberCount = slots.count { it.image != null },
+                    slots = slots,
+                    hasUnrecordedTrip = regionRows.none { it.viewerRecorded },
+                )
+            }
     }
 
     /** 기록 뮤테이션 응답용. */
@@ -187,23 +182,6 @@ private fun buildRecords(
             )
         }
 }
-
-/**
- * 지역 카드의 자리를 만든다 — 팟 멤버 전원이 가입 순서대로 한 자리씩 갖고, 사진이 없으면 빈 자리다.
- * 자리 순서가 곧 "누구 자리인지"를 나타내기 때문에, 사진이 있는 멤버만 추려서는 안 된다.
- */
-private fun memberSlots(
-    members: List<ServiceUser>,
-    imageByMemberId: Map<Long, Image>,
-    usersById: Map<Long, ServiceUser>,
-    apiBaseUrl: String,
-): List<RegionMemberSlotPayload> =
-    members.map { member ->
-        RegionMemberSlotPayload(
-            member = member.toPayload(),
-            image = imageByMemberId[requireNotNull(member.id)]?.toPayloadWith(usersById, apiBaseUrl),
-        )
-    }
 
 /** 목록 노출 순서 — 나중에 찍힌 핀이 위로. 여행 날짜가 없어져 등록 시각이 유일한 시간 축이다. */
 private val LATEST_FIRST: Comparator<Trip> =

@@ -23,25 +23,29 @@ class PartyQueryService(
     /** 마이페이지 "내 팟" 목록. 가장 최근에 참여한 팟이 맨 위에 온다. */
     @Transactional(readOnly = true)
     fun myParties(currentUserId: Long): List<PartyPayload> {
-        userService.getCurrentUser(currentUserId)
-        val partyIds =
-            partyMemberRepository
-                .findAllByServiceUserId(currentUserId)
-                .sortedWith(RECENT_JOIN_FIRST)
-                .map { it.partyId }
-        if (partyIds.isEmpty()) {
-            return emptyList()
+        val rows = partyRepository.findMyPartyRows(currentUserId)
+        if (rows.isEmpty()) {
+            throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.login.required")
         }
-
-        val partiesById = partyRepository.findAllById(partyIds).associateBy { requireNotNull(it.id) }
-        val membersByPartyId = partyMemberRepository.findAllByPartyIdIn(partiesById.keys).groupBy { it.partyId }
-        val memberIds = membersByPartyId.values.flatten().map { it.serviceUserId }
-        val userIds = (memberIds + partiesById.values.map { it.ownerId }).distinct()
-        val usersById = userService.findAllById(userIds).associateBy { requireNotNull(it.id) }
-        return partyIds.mapNotNull { partiesById[it] }.map { party ->
-            val memberIds = membersByPartyId[party.id].orEmpty().sortedWith(JOIN_ORDER).map { it.serviceUserId }
-            toPayload(party, memberIds, usersById)
-        }
+        // groupBy preserves SQL order: recent memberships first, then members in join order.
+        return rows
+            .filter { it.party != null }
+            .groupBy { requireNotNull(it.party).id }
+            .values
+            .map { members ->
+                val party = requireNotNull(members.first().party)
+                val owner =
+                    party.owner
+                        ?: throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.party.owner-not-found")
+                PartyPayload(
+                    id = party.id,
+                    name = party.name,
+                    inviteCode = party.inviteCode,
+                    owner = owner,
+                    members = members.mapNotNull { it.member },
+                    createdAt = party.createdAt,
+                )
+            }
     }
 
     @Transactional(readOnly = true)
@@ -116,11 +120,5 @@ class PartyQueryService(
         private val JOIN_ORDER: Comparator<PartyMember> =
             compareBy<PartyMember> { it.createdAt ?: LocalDateTime.MIN }
                 .thenBy { it.id ?: Long.MAX_VALUE }
-
-        /**
-         * [JOIN_ORDER]를 뒤집은 순서 — 내가 나중에 들어간 팟일수록 앞에 온다.
-         * 같은 시각에 참여한 팟은 나중에 저장된 멤버십(큰 id)을 앞에 둬 응답을 결정론적으로 만든다.
-         */
-        private val RECENT_JOIN_FIRST: Comparator<PartyMember> = JOIN_ORDER.reversed()
     }
 }

@@ -9,6 +9,7 @@ import graphql.schema.CoercingParseLiteralException
 import graphql.schema.CoercingParseValueException
 import graphql.schema.CoercingSerializeException
 import graphql.schema.GraphQLScalarType
+import org.springframework.boot.autoconfigure.graphql.GraphQlSourceBuilderCustomizer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.graphql.execution.RuntimeWiringConfigurer
@@ -18,11 +19,20 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 /**
- * schema.graphqls의 커스텀 스칼라(Date, DateTime) 런타임 바인딩.
+ * GraphQL 문서 캐시와 schema.graphqls의 커스텀 스칼라(Date, DateTime) 런타임 바인딩.
  * graphql-java-extended-scalars 의존성 없이 직접 정의해 Native Image 호환성을 확보한다.
  */
 @Configuration
 class GraphQlConfig {
+    @Bean
+    fun graphQlDocumentCache(): GraphQlDocumentCache = GraphQlDocumentCache()
+
+    @Bean
+    fun graphQlDocumentCacheCustomizer(documentCache: GraphQlDocumentCache): GraphQlSourceBuilderCustomizer =
+        GraphQlSourceBuilderCustomizer { builder ->
+            builder.configureGraphQl { it.preparsedDocumentProvider(documentCache) }
+        }
+
     @Bean
     fun runtimeWiringConfigurer(): RuntimeWiringConfigurer =
         RuntimeWiringConfigurer { builder ->

@@ -16,13 +16,11 @@ import udumeoli.tripphoto.party.entity.PartyMember
 import udumeoli.tripphoto.party.event.PartyCopied
 import udumeoli.tripphoto.party.repository.PartyMemberRepository
 import udumeoli.tripphoto.party.repository.PartyRepository
-import udumeoli.tripphoto.trip.entity.Trip
-import udumeoli.tripphoto.trip.entity.TripImage
-import udumeoli.tripphoto.trip.entity.TripRecord
 import udumeoli.tripphoto.trip.repository.TripImageRepository
 import udumeoli.tripphoto.trip.repository.TripRecordRepository
 import udumeoli.tripphoto.trip.repository.TripRepository
 import udumeoli.tripphoto.user.service.UserService
+import java.time.LocalDateTime
 
 /** Creates a separate party from any invite without changing the source party. */
 @Service
@@ -105,50 +103,10 @@ class PartyCopyService(
         sourcePartyId: Long,
         partyId: Long,
     ) {
-        tripRepository.findAllByPartyId(sourcePartyId).forEach { sourceTrip ->
-            val trip =
-                tripRepository.save(
-                    Trip(
-                        partyId = partyId,
-                        regionCode = sourceTrip.regionCode,
-                        createdBy = sourceTrip.createdBy,
-                    ),
-                )
-            copyRecords(requireNotNull(sourceTrip.id), requireNotNull(trip.id))
-        }
-    }
-
-    private fun copyRecords(
-        sourceTripId: Long,
-        tripId: Long,
-    ) {
-        tripRecordRepository.findAllByTripId(sourceTripId).forEach { sourceRecord ->
-            val record =
-                tripRecordRepository.save(
-                    TripRecord(
-                        tripId = tripId,
-                        serviceUserId = sourceRecord.serviceUserId,
-                        keyword = sourceRecord.keyword,
-                        comment = sourceRecord.comment,
-                    ),
-                )
-            copyImages(requireNotNull(sourceRecord.id), requireNotNull(record.id))
-        }
-    }
-
-    private fun copyImages(
-        sourceRecordId: Long,
-        recordId: Long,
-    ) {
-        tripImageRepository.findAllByTripRecordId(sourceRecordId).forEach { sourceLink ->
-            // Media is shared by image ID; ImageService removes it only after the last link is gone.
-            tripImageRepository.save(
-                TripImage(
-                    tripRecordId = recordId,
-                    imageId = sourceLink.imageId,
-                    imageDate = sourceLink.imageDate,
-                ),
-            )
-        }
+        val copiedAt = LocalDateTime.now()
+        tripRepository.copyFromParty(sourcePartyId, partyId, copiedAt)
+        tripRecordRepository.copyFromParty(sourcePartyId, partyId, copiedAt)
+        // Share media by image ID; only the links and records belong to the new party.
+        tripImageRepository.copyFromParty(sourcePartyId, partyId, copiedAt)
     }
 }

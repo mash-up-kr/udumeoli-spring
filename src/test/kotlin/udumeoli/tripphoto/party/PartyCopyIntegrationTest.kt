@@ -25,6 +25,7 @@ import udumeoli.tripphoto.trip.repository.TripRecordRepository
 import udumeoli.tripphoto.trip.repository.TripRepository
 import udumeoli.tripphoto.user.entity.ServiceUser
 import udumeoli.tripphoto.user.repository.ServiceUserRepository
+import java.time.LocalDate
 
 @SpringBootTest
 @ActiveProfiles("local")
@@ -141,6 +142,73 @@ class PartyCopyIntegrationTest {
         assertThat(partyMemberRepository.countByPartyId(copy.id)).isEqualTo(5)
         assertThat(imageRepository.findById(requireNotNull(image.id))).isPresent()
     }
+
+    @Test
+    fun `bulk copy keeps region member image mapping and shared originals`() {
+        val (source, members) = createSource(memberCount = 3)
+        val originals = seedSourceImages(source, members)
+        val outsider = createUser("추가 멤버")
+        val copy = partyCopyService.copyParty(requireNotNull(outsider.id), source.inviteCode)
+        val trips = tripRepository.findAllByPartyId(copy.id)
+        assertThat(trips).hasSize(2)
+        trips.forEach { trip ->
+            assertThat(trip.createdBy).isEqualTo(members[0].id)
+            assertThat(trip.auditMetadata.createdAt).isNotNull()
+            val records = recordRepository.findAllByTripId(requireNotNull(trip.id))
+            assertThat(records).hasSize(3)
+            records.forEach { record ->
+                assertThat(record.comment).isEqualTo("${trip.regionCode}-${record.serviceUserId}")
+                assertThat(record.keyword).isEqualTo(TripKeyword.PHOTO)
+                assertThat(record.auditMetadata.createdAt).isNotNull()
+                val link = tripImageRepository.findAllByTripRecordId(requireNotNull(record.id)).single()
+                assertThat(link.imageId).isEqualTo(originals.getValue(trip.regionCode)[record.serviceUserId])
+                assertThat(link.imageDate).isEqualTo(LocalDate.of(2026, 11, 1))
+                assertThat(link.createdAt).isNotNull()
+            }
+        }
+        assertThat(tripRepository.findAllByPartyId(requireNotNull(source.id))).hasSize(2)
+        assertThat(
+            copy.members.map { it.id },
+        ).containsExactlyElementsOf(members.map { requireNotNull(it.id) } + requireNotNull(outsider.id))
+        assertThat(imageRepository.count()).isEqualTo(6)
+    }
+
+    private fun seedSourceImages(
+        source: Party,
+        members: List<ServiceUser>,
+    ): Map<String, Map<Long, Long>> =
+        listOf("38110", "32030").associateWith { region ->
+            val trip =
+                tripRepository.save(
+                    Trip(partyId = requireNotNull(source.id), regionCode = region, createdBy = members[0].id),
+                )
+            members.associate { member ->
+                val image =
+                    imageRepository.save(
+                        Image(
+                            objectKey = "original/$region-${member.id}.jpg",
+                            originalUrl = "https://example.com/photo.jpg",
+                        ),
+                    )
+                val record =
+                    recordRepository.save(
+                        TripRecord(
+                            tripId = requireNotNull(trip.id),
+                            serviceUserId = requireNotNull(member.id),
+                            keyword = TripKeyword.PHOTO,
+                            comment = "$region-${member.id}",
+                        ),
+                    )
+                tripImageRepository.save(
+                    TripImage(
+                        tripRecordId = requireNotNull(record.id),
+                        imageId = requireNotNull(image.id),
+                        imageDate = LocalDate.of(2026, 11, 1),
+                    ),
+                )
+                requireNotNull(member.id) to requireNotNull(image.id)
+            }
+        }
 
     private fun createSource(memberCount: Int): Pair<Party, List<ServiceUser>> {
         val members = (1..memberCount).map { createUser("멤버$it") }

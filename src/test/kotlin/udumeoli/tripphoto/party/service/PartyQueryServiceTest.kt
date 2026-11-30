@@ -2,6 +2,7 @@ package udumeoli.tripphoto.party.service
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -45,6 +46,9 @@ class PartyQueryServiceTest {
         val myParties = partyQueryService.myParties(ME)
 
         assertThat(myParties.map { it.name }).containsExactly("우두머리", "강민지원", "21학번~")
+        verify(exactly = 1) { partyMemberRepository.findAllByPartyIdIn(any()) }
+        verify(exactly = 1) { userService.findAllById(any()) }
+        verify(exactly = 0) { partyMemberRepository.findAllByPartyId(any()) }
     }
 
     @Test
@@ -73,11 +77,11 @@ class PartyQueryServiceTest {
     private fun stubParties(vararg idToName: Pair<Long, String>) {
         val parties = idToName.map { (id, name) -> party(id = id, name = name) }
         every { partyRepository.findAllById(any<Iterable<Long>>()) } returns parties
-        parties.forEach { party ->
-            val partyId = requireNotNull(party.id)
-            every { partyMemberRepository.findAllByPartyId(partyId) } returns
-                listOf(membership(id = partyId, partyId = partyId, joinedAt = LocalDateTime.of(2026, 1, 1, 0, 0)))
-        }
+        every { partyMemberRepository.findAllByPartyIdIn(any()) } returns
+            parties.map { party ->
+                val partyId = requireNotNull(party.id)
+                membership(id = partyId, partyId = partyId, joinedAt = LocalDateTime.of(2026, 1, 1, 0, 0))
+            }
     }
 }
 

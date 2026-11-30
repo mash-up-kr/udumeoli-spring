@@ -10,6 +10,7 @@ import udumeoli.tripphoto.party.entity.Party
 import udumeoli.tripphoto.party.entity.PartyMember
 import udumeoli.tripphoto.party.repository.PartyMemberRepository
 import udumeoli.tripphoto.party.repository.PartyRepository
+import udumeoli.tripphoto.user.entity.ServiceUser
 import udumeoli.tripphoto.user.service.UserService
 import java.time.LocalDateTime
 
@@ -33,7 +34,14 @@ class PartyQueryService(
         }
 
         val partiesById = partyRepository.findAllById(partyIds).associateBy { requireNotNull(it.id) }
-        return partyIds.mapNotNull { partiesById[it] }.map { toPayload(it) }
+        val membersByPartyId = partyMemberRepository.findAllByPartyIdIn(partiesById.keys).groupBy { it.partyId }
+        val memberIds = membersByPartyId.values.flatten().map { it.serviceUserId }
+        val userIds = (memberIds + partiesById.values.map { it.ownerId }).distinct()
+        val usersById = userService.findAllById(userIds).associateBy { requireNotNull(it.id) }
+        return partyIds.mapNotNull { partiesById[it] }.map { party ->
+            val memberIds = membersByPartyId[party.id].orEmpty().sortedWith(JOIN_ORDER).map { it.serviceUserId }
+            toPayload(party, memberIds, usersById)
+        }
     }
 
     @Transactional(readOnly = true)
@@ -62,6 +70,14 @@ class PartyQueryService(
             userService
                 .findAllById((memberUserIds + party.ownerId).distinct())
                 .associateBy { requireNotNull(it.id) }
+        return toPayload(party, memberUserIds, usersById)
+    }
+
+    private fun toPayload(
+        party: Party,
+        memberUserIds: List<Long>,
+        usersById: Map<Long, ServiceUser>,
+    ): PartyPayload {
         val owner =
             usersById[party.ownerId]
                 ?: throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.party.owner-not-found")

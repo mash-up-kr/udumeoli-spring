@@ -6,8 +6,6 @@ import udumeoli.tripphoto.party.entity.PartyMember
 interface PartyMemberRepository : ListCrudRepository<PartyMember, Long> {
     fun findAllByPartyId(partyId: Long): List<PartyMember>
 
-    fun findAllByPartyIdIn(partyIds: Collection<Long>): List<PartyMember>
-
     fun findAllByServiceUserId(serviceUserId: Long): List<PartyMember>
 
     fun findByPartyIdAndServiceUserId(

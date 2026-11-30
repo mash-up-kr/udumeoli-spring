@@ -2,7 +2,8 @@
 
 `browse.js`는 로그인한 사용자가 내 정보·팟 목록·지도·지역 목록·지역 상세를 보는 흐름을 재현한다.
 `copy.js`는 초대코드로 팟을 복사하는 동시 요청을 측정하고 생성한 복사 팟을 삭제한다.
-두 스크립트는 개발 API `https://dev-pinnned.duckdns.org`에서만 실행되도록 제한한다.
+`parties.js`는 내 팟 목록만 조회하고 2~3초 쉬는 흐름으로, 다른 API 부하와 분리해 p95 1초 목표를 확인한다.
+부하 테스트는 개발 API `https://dev-pinnned.duckdns.org`에서만 실행되도록 제한한다.
 
 ## 측정 범위
 
@@ -73,6 +74,7 @@ VUS=10 DURATION=60s k6 run --summary-export=tests/k6/.runtime/browse-10.json tes
 VUS=25 DURATION=60s k6 run --summary-export=tests/k6/.runtime/browse-25.json tests/k6/browse.js
 VUS=50 DURATION=60s k6 run --summary-export=tests/k6/.runtime/browse-50.json tests/k6/browse.js
 VUS=100 DURATION=60s k6 run --summary-export=tests/k6/.runtime/browse-100.json tests/k6/browse.js
+VUS=100 DURATION=60s k6 run --summary-export=tests/k6/.runtime/parties-100.json tests/k6/parties.js
 
 VUS=50 DURATION=60s MUTATION_RATE=0.1 k6 run --summary-export=tests/k6/.runtime/mixed-50.json tests/k6/browse.js
 

@@ -1,107 +1,80 @@
 package udumeoli.tripphoto.party.service
 
+import io.mockk.Called
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import udumeoli.tripphoto.common.entity.AuditMetadata
-import udumeoli.tripphoto.party.entity.Party
-import udumeoli.tripphoto.party.entity.PartyMember
+import udumeoli.tripphoto.common.graphql.GraphQlDomainException
+import udumeoli.tripphoto.party.repository.MyPartyRow
+import udumeoli.tripphoto.party.repository.PartyListEntry
 import udumeoli.tripphoto.party.repository.PartyMemberRepository
 import udumeoli.tripphoto.party.repository.PartyRepository
-import udumeoli.tripphoto.user.entity.ServiceUser
+import udumeoli.tripphoto.user.dto.UserPayload
 import udumeoli.tripphoto.user.service.UserService
 import java.time.LocalDateTime
 
 class PartyQueryServiceTest {
-    private lateinit var partyRepository: PartyRepository
-    private lateinit var partyMemberRepository: PartyMemberRepository
-    private lateinit var userService: UserService
-    private lateinit var partyQueryService: PartyQueryService
+    private val parties = mockk<PartyRepository>()
+    private val members = mockk<PartyMemberRepository>()
+    private val users = mockk<UserService>()
+    private val service = PartyQueryService(parties, members, users)
 
     @BeforeEach
     fun setUp() {
-        partyRepository = mockk()
-        partyMemberRepository = mockk()
-        userService = mockk()
-        partyQueryService = PartyQueryService(partyRepository, partyMemberRepository, userService)
-
-        every { userService.getCurrentUser(ME) } returns me
-        every { userService.findAllById(any()) } returns listOf(me)
+        clearMocks(parties, members, users)
     }
 
     @Test
-    fun `내 팟 목록은 가장 최근에 참여한 팟이 맨 위에 온다`() {
-        // 리포지토리가 참여 순서(오래된 것부터)로 돌려줘도 응답은 뒤집혀 나와야 한다.
-        every { partyMemberRepository.findAllByServiceUserId(ME) } returns
-            listOf(
-                membership(id = 1, partyId = 10, joinedAt = LocalDateTime.of(2025, 3, 2, 9, 0)),
-                membership(id = 2, partyId = 20, joinedAt = LocalDateTime.of(2026, 7, 15, 9, 0)),
-                membership(id = 3, partyId = 30, joinedAt = LocalDateTime.of(2026, 8, 26, 9, 0)),
-            )
-        stubParties(10L to "21학번~", 20L to "강민지원", 30L to "우두머리")
+    fun `목록과 멤버는 조회 순서를 유지하며 추가 DB 조회 없이 조립한다`() {
+        val owner = UserPayload(1, "방장", 2)
+        val member = UserPayload(2, "멤버", 3)
+        val recent = entry(30, "최근", owner)
+        val older = entry(10, "이전", member)
+        every { parties.findMyPartyRows(1) } returns
+            listOf(MyPartyRow(recent, owner), MyPartyRow(recent, member), MyPartyRow(older, member))
 
-        val myParties = partyQueryService.myParties(ME)
+        val result = service.myParties(1)
 
-        assertThat(myParties.map { it.name }).containsExactly("우두머리", "강민지원", "21학번~")
-        verify(exactly = 1) { partyMemberRepository.findAllByPartyIdIn(any()) }
-        verify(exactly = 1) { userService.findAllById(any()) }
-        verify(exactly = 0) { partyMemberRepository.findAllByPartyId(any()) }
+        assertThat(result.map { it.name }).containsExactly("최근", "이전")
+        assertThat(result[0].members).containsExactly(owner, member)
+        assertThat(result[1].owner).isEqualTo(member)
+        assertThat(result[0].inviteCode).isEqualTo("abc123")
+        assertThat(result[0].createdAt).isEqualTo(recent.createdAt)
+        verify(exactly = 1) { parties.findMyPartyRows(1) }
+        verify { members wasNot Called }
+        verify { users wasNot Called }
     }
 
     @Test
-    fun `같은 시각에 참여했으면 나중에 저장된 멤버십이 위로 온다`() {
-        val sameMoment = LocalDateTime.of(2026, 8, 26, 9, 0)
-        every { partyMemberRepository.findAllByServiceUserId(ME) } returns
-            listOf(
-                membership(id = 1, partyId = 10, joinedAt = sameMoment),
-                membership(id = 2, partyId = 20, joinedAt = sameMoment),
-            )
-        stubParties(10L to "먼저", 20L to "나중")
-
-        val myParties = partyQueryService.myParties(ME)
-
-        assertThat(myParties.map { it.name }).containsExactly("나중", "먼저")
+    fun `존재하는 사용자에게 소속 팟이 없으면 빈 배열을 반환한다`() {
+        every { parties.findMyPartyRows(1) } returns listOf(MyPartyRow(null, null))
+        assertThat(service.myParties(1)).isEmpty()
     }
 
     @Test
-    fun `소속 팟이 없으면 빈 배열이고 팟을 읽지 않는다`() {
-        every { partyMemberRepository.findAllByServiceUserId(ME) } returns emptyList()
-
-        assertThat(partyQueryService.myParties(ME)).isEmpty()
+    fun `삭제된 사용자는 빈 목록 대신 인증 오류를 반환한다`() {
+        every { parties.findMyPartyRows(1) } returns emptyList()
+        assertThatThrownBy { service.myParties(1) }
+            .isInstanceOf(GraphQlDomainException::class.java)
+            .hasMessage("error.login.required")
     }
 
-    /** 각 팟을 "나 혼자 있는 팟"으로 세워 toPayload가 필요로 하는 조회를 채운다. */
-    private fun stubParties(vararg idToName: Pair<Long, String>) {
-        val parties = idToName.map { (id, name) -> party(id = id, name = name) }
-        every { partyRepository.findAllById(any<Iterable<Long>>()) } returns parties
-        every { partyMemberRepository.findAllByPartyIdIn(any()) } returns
-            parties.map { party ->
-                val partyId = requireNotNull(party.id)
-                membership(id = partyId, partyId = partyId, joinedAt = LocalDateTime.of(2026, 1, 1, 0, 0))
-            }
+    @Test
+    fun `팟의 방장을 찾을 수 없으면 기존 인증 오류를 유지한다`() {
+        every { parties.findMyPartyRows(1) } returns listOf(MyPartyRow(entry(10, "팟", null), null))
+        assertThatThrownBy { service.myParties(1) }
+            .isInstanceOf(GraphQlDomainException::class.java)
+            .hasMessage("error.party.owner-not-found")
     }
+
+    private fun entry(
+        id: Long,
+        name: String,
+        owner: UserPayload?,
+    ) = PartyListEntry(id, name, "abc123", owner, LocalDateTime.of(2026, 1, 1, 0, 0))
 }
-
-private const val ME = 1L
-private val me = ServiceUser(id = ME, nickname = "나", profileImage = 1)
-
-private fun membership(
-    id: Long,
-    partyId: Long,
-    joinedAt: LocalDateTime,
-): PartyMember = PartyMember(id = id, partyId = partyId, serviceUserId = ME, createdAt = joinedAt)
-
-private fun party(
-    id: Long,
-    name: String,
-): Party =
-    Party(
-        id = id,
-        partyName = name,
-        inviteCode = "abc12$id",
-        ownerId = ME,
-        auditMetadata = AuditMetadata(createdAt = LocalDateTime.of(2026, 1, 1, 0, 0)),
-    )

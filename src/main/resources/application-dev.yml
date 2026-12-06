@@ -51,6 +51,16 @@ auth:
   jwt:
     secret: "${JWT_SECRET}"
   frontend-callback-url: "${FRONTEND_LOGIN_CALLBACK_URL:https://www.pinnned.co.kr/login/callback}"
+  # application.yml의 목록은 프로필별로 병합되지 않고 통째로 대체되므로, dev 서버에서도
+  # dev 프론트 콜백/오리진을 쓰려면 여기서 운영 목록 + dev 목록을 함께 다시 선언해야 한다.
+  allowed-frontend-callback-urls:
+    - http://localhost:3000/login/callback
+    - https://www.pinnned.co.kr/login/callback
+    - https://dev.pinnned.co.kr/login/callback
+  cors-allowed-origins:
+    - http://localhost:3000
+    - https://www.pinnned.co.kr
+    - https://dev.pinnned.co.kr
 
 logging:
   file:

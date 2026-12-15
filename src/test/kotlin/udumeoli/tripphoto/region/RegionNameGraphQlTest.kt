@@ -2,6 +2,7 @@ package udumeoli.tripphoto.region
 
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -18,6 +19,8 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import udumeoli.tripphoto.region.repository.RegionRepository
+import udumeoli.tripphoto.user.entity.ServiceUser
+import udumeoli.tripphoto.user.repository.ServiceUserRepository
 import java.util.Locale
 
 @SpringBootTest
@@ -32,9 +35,19 @@ class RegionNameGraphQlTest {
 
     @Autowired lateinit var messageSource: MessageSource
 
+    @Autowired lateinit var users: ServiceUserRepository
+
+    private var userId: Long = 0
+
+    @BeforeEach
+    fun createUser() {
+        userId = requireNotNull(users.save(ServiceUser(nickname = "지역조회", profileImage = 1)).id)
+    }
+
     @AfterEach
     fun clearAuthentication() {
         SecurityContextHolder.clearContext()
+        users.deleteById(userId)
     }
 
     @Test
@@ -70,8 +83,15 @@ class RegionNameGraphQlTest {
         mockMvc
             .perform(
                 post("/graphql")
-                    .with(authentication(TestingAuthenticationToken("1", null, emptyList())))
-                    .contentType(MediaType.APPLICATION_JSON)
+                    .with(
+                        authentication(
+                            TestingAuthenticationToken(
+                                userId.toString(),
+                                null,
+                                emptyList(),
+                            ),
+                        ),
+                    ).contentType(MediaType.APPLICATION_JSON)
                     .header("Accept-Language", "en-US")
                     .content("""{"query":"query { regions { regionCode name } }"}"""),
             ).andExpect(jsonPath("$.data.regions[?(@.regionCode == '38110')].name").value("Changwon-si"))
@@ -105,7 +125,12 @@ class RegionNameGraphQlTest {
     }
 
     private fun tester(locale: Locale): ExecutionGraphQlServiceTester {
-        SecurityContextHolder.getContext().authentication = TestingAuthenticationToken("1", null, emptyList())
+        SecurityContextHolder.getContext().authentication =
+            TestingAuthenticationToken(
+                userId.toString(),
+                null,
+                emptyList(),
+            )
         return ExecutionGraphQlServiceTester
             .builder(graphQlService)
             .configureExecutionInput { _, builder -> builder.locale(locale).build() }

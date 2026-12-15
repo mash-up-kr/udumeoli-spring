@@ -10,6 +10,7 @@ import udumeoli.tripphoto.trip.dto.PartyMapOverviewPayload
 import udumeoli.tripphoto.trip.dto.RecordTripInput
 import udumeoli.tripphoto.trip.dto.TripPayload
 import udumeoli.tripphoto.trip.dto.TripStatsPayload
+import udumeoli.tripphoto.trip.dto.VisitedCountryPayload
 import udumeoli.tripphoto.trip.dto.VisitedRegionPayload
 import udumeoli.tripphoto.trip.service.PartyMapQueryService
 import udumeoli.tripphoto.trip.service.TripCommandService
@@ -25,7 +26,8 @@ class TripGraphQlController(
     fun partyTrips(
         @LoginUser currentUserId: Long,
         @Argument partyId: Long,
-    ): List<TripPayload> = tripQueryService.trips(currentUserId, partyId)
+        @Argument countryCode: String?,
+    ): List<TripPayload> = tripQueryService.trips(currentUserId, partyId, countryCode)
 
     @QueryMapping
     fun partyTripInRegion(
@@ -38,19 +40,38 @@ class TripGraphQlController(
     fun partyVisitedRegions(
         @LoginUser currentUserId: Long,
         @Argument partyId: Long,
-    ): List<VisitedRegionPayload> = tripQueryService.visitedRegions(currentUserId, partyId)
+        @Argument countryCode: String?,
+    ): List<VisitedRegionPayload> =
+        tripQueryService.visitedRegions(
+            currentUserId,
+            partyId,
+            countryCode,
+        )
 
     @QueryMapping
     fun partyTripStats(
         @LoginUser currentUserId: Long,
         @Argument partyId: Long,
-    ): TripStatsPayload = tripQueryService.tripStats(currentUserId, partyId)
+        @Argument countryCode: String?,
+    ): TripStatsPayload = tripQueryService.tripStats(currentUserId, partyId, countryCode)
 
     @QueryMapping
     fun partyMapOverview(
         @LoginUser currentUserId: Long,
         @Argument partyId: Long,
-    ): PartyMapOverviewPayload = partyMapQueryService.mapOverview(currentUserId, partyId)
+        @Argument countryCode: String?,
+    ): PartyMapOverviewPayload =
+        partyMapQueryService.mapOverview(
+            currentUserId,
+            partyId,
+            countryCode,
+        )
+
+    @QueryMapping
+    fun partyVisitedCountries(
+        @LoginUser currentUserId: Long,
+        @Argument partyId: Long,
+    ): List<VisitedCountryPayload> = tripQueryService.visitedCountries(currentUserId, partyId)
 
     @MutationMapping
     fun createTrip(

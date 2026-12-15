@@ -11,8 +11,10 @@ interface PartyRepository : ListCrudRepository<Party, Long> {
             SELECT p.id AS party_id, p.party_name, p.invite_code, p.created_at AS party_created_at,
                    owner_user.id AS owner_id, owner_user.nickname AS owner_nickname,
                    owner_user.profile_image AS owner_profile_image,
+                   owner_user.default_country_code AS owner_default_country_code,
                    member_user.id AS member_id, member_user.nickname AS member_nickname,
-                   member_user.profile_image AS member_profile_image
+                   member_user.profile_image AS member_profile_image,
+                   member_user.default_country_code AS member_default_country_code
               FROM service_user viewer
               LEFT JOIN party_member mine ON mine.service_user_id = viewer.id
               LEFT JOIN party p ON p.id = mine.party_id

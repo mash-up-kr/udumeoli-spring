@@ -33,6 +33,11 @@ class MyPartyRowMapper : RowMapper<MyPartyRow> {
     ): UserPayload? {
         val id = rs.getLong("${prefix}_id")
         if (rs.wasNull()) return null
-        return UserPayload(id, rs.getString("${prefix}_nickname"), rs.getLong("${prefix}_profile_image"))
+        return UserPayload(
+            id,
+            rs.getString("${prefix}_nickname"),
+            rs.getLong("${prefix}_profile_image"),
+            defaultCountryCode = rs.getString("${prefix}_default_country_code"),
+        )
     }
 }

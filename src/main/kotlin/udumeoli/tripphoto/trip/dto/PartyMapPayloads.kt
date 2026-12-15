@@ -20,7 +20,7 @@ data class PartyMapOverviewPayload(
 
 /** 지도에서 색칠되는 구역 하나 (GraphQL `MapCell`). */
 data class MapCellPayload(
-    /** country는 "KR" 고정, provinces는 2자리, municipalities는 trip에 기록된 값 그대로다. */
+    /** 국가는 국가 코드, 국내 광역은 기존 2자리, 해외 광역은 등록된 상위 지역 코드다. */
     val regionCode: String,
     /** 대표 키워드 스티커. */
     val keyword: TripKeyword,

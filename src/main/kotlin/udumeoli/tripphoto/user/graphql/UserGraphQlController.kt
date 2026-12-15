@@ -29,6 +29,7 @@ class UserGraphQlController(
             currentUserId = currentUserId,
             nickname = input.nickname,
             profileImage = input.profileImage,
+            defaultCountryCode = input.defaultCountryCode,
         )
 
     @MutationMapping

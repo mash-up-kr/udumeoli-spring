@@ -11,9 +11,11 @@ import udumeoli.tripphoto.party.service.PartyQueryService
 import udumeoli.tripphoto.trip.dto.TripPayload
 import udumeoli.tripphoto.trip.dto.TripRecordPayload
 import udumeoli.tripphoto.trip.dto.TripStatsPayload
+import udumeoli.tripphoto.trip.dto.VisitedCountryPayload
 import udumeoli.tripphoto.trip.dto.VisitedRegionPayload
 import udumeoli.tripphoto.trip.entity.Trip
 import udumeoli.tripphoto.trip.repository.TripRepository
+import udumeoli.tripphoto.trip.repository.VisitedRegionRow
 import udumeoli.tripphoto.user.dto.toPayload
 import udumeoli.tripphoto.user.entity.ServiceUser
 import udumeoli.tripphoto.user.service.UserService
@@ -37,7 +39,12 @@ class TripQueryService(
     fun trips(
         currentUserId: Long,
         partyId: Long,
-    ): List<TripPayload> = assemble(currentUserId, memberTrips(currentUserId, partyId).sortedWith(LATEST_FIRST))
+        countryCode: String? = null,
+    ): List<TripPayload> =
+        assemble(
+            currentUserId,
+            memberTrips(currentUserId, partyId, countryCode).sortedWith(LATEST_FIRST),
+        )
 
     /** 지역 상세 화면. 그 지역에 아무도 기록하지 않았으면 핀이 없으므로 null. */
     @Transactional(readOnly = true)
@@ -55,36 +62,34 @@ class TripQueryService(
     fun tripStats(
         currentUserId: Long,
         partyId: Long,
-    ): TripStatsPayload = TripStatsPayload(regionCount = memberTrips(currentUserId, partyId).size)
+        countryCode: String? = null,
+    ): TripStatsPayload = TripStatsPayload(regionCount = memberTrips(currentUserId, partyId, countryCode).size)
 
     /** 팟이 다녀온 지역 목록 — 여행 앨범 진입 화면. */
     @Transactional(readOnly = true)
     fun visitedRegions(
         currentUserId: Long,
         partyId: Long,
+        countryCode: String? = null,
     ): List<VisitedRegionPayload> {
-        val rows = tripRepository.findVisitedRegionRows(currentUserId, partyId)
-        if (rows.isEmpty()) {
-            throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.login.required")
-        }
-        if (!rows.first().authorized) {
-            throw GraphQlDomainException(GraphQlErrorCode.FORBIDDEN, "error.party.members-only")
-        }
-        return rows
-            .filter { it.region != null }
-            .groupBy { requireNotNull(it.region).tripId }
-            .values
-            .map { regionRows ->
-                val slots = regionRows.mapNotNull { it.slot }
-                VisitedRegionPayload(
-                    regionCode = requireNotNull(regionRows.first().region).regionCode,
-                    memberCount = slots.size,
-                    recordedMemberCount = slots.count { it.image != null },
-                    slots = slots,
-                    hasUnrecordedTrip = regionRows.none { it.viewerRecorded },
-                )
-            }
+        val rows = tripRepository.findVisitedRegionRows(currentUserId, partyId, countryCode)
+        return visitedRegionPayloads(rows)
     }
+
+    @Transactional(readOnly = true)
+    fun visitedCountries(
+        currentUserId: Long,
+        partyId: Long,
+    ): List<VisitedCountryPayload> =
+        visitedRegionPayloads(tripRepository.findVisitedCountryRows(currentUserId, partyId)).map { country ->
+            VisitedCountryPayload(
+                countryCode = country.regionCode,
+                memberCount = country.memberCount,
+                recordedMemberCount = country.recordedMemberCount,
+                slots = country.slots,
+                hasUnrecordedTrip = country.hasUnrecordedTrip,
+            )
+        }
 
     /** 기록 뮤테이션 응답용. */
     fun toPayload(
@@ -101,9 +106,10 @@ class TripQueryService(
     private fun memberTrips(
         currentUserId: Long,
         partyId: Long,
+        countryCode: String?,
     ): List<Trip> {
         partyQueryService.requireMember(partyId, currentUserId)
-        return tripRepository.findAllByPartyId(partyId)
+        return tripRepository.findAllByPartyIdAndCountryCode(partyId, currentUserId, countryCode)
     }
 
     private fun assemble(
@@ -194,3 +200,26 @@ private fun Image.toPayloadWith(
     usersById: Map<Long, ServiceUser>,
     apiBaseUrl: String,
 ) = toPayload(uploaderId?.let(usersById::get), apiBaseUrl)
+
+private fun visitedRegionPayloads(rows: List<VisitedRegionRow>): List<VisitedRegionPayload> {
+    if (rows.isEmpty()) {
+        throw GraphQlDomainException(GraphQlErrorCode.UNAUTHENTICATED, "error.login.required")
+    }
+    if (!rows.first().authorized) {
+        throw GraphQlDomainException(GraphQlErrorCode.FORBIDDEN, "error.party.members-only")
+    }
+    return rows
+        .filter { it.region != null }
+        .groupBy { requireNotNull(it.region).tripId }
+        .values
+        .map { regionRows ->
+            val slots = regionRows.mapNotNull { it.slot }
+            VisitedRegionPayload(
+                regionCode = requireNotNull(regionRows.first().region).regionCode,
+                memberCount = slots.size,
+                recordedMemberCount = slots.count { it.image != null },
+                slots = slots,
+                hasUnrecordedTrip = regionRows.none { it.viewerRecorded },
+            )
+        }
+}

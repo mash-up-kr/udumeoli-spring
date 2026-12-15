@@ -10,8 +10,7 @@ import udumeoli.tripphoto.trip.entity.TripRecord
  * 줌 레벨별 지도 집계 규칙 — Spring 빈이 아니고 DB를 모른다.
  *
  * 레벨이 달라도 하는 일은 "묶고 대표값을 뽑는" 하나뿐이라, 바뀌는 건 그룹 키뿐이다.
- * 행정구역 코드가 이미 접두사 계층이라(32030 → 32) take(2) 한 줄로 시·군 → 시·도 롤업이 된다.
- * 서울 같은 2자리 코드는 잘라도 그대로라 예외 처리가 없다.
+ * 한국의 기존 접두사 계층(32030 → 32)은 유지한다. 해외 광역 그룹은 등록된 상위 지역으로 결정한다.
  * memberCount는 [currentMemberIds]의 크기에서 그대로 파생된다 — "n/N"의 N과 n의 모수가 항상 같은 집합이다.
  *
  * 키워드는 핀이 아니라 [recordsByTripId]의 기록마다 붙는다. 같은 지역이라도 올린 사람마다 다른 키워드를
@@ -25,16 +24,19 @@ internal fun aggregate(
     recordsByTripId: Map<Long, List<TripRecord>>,
     currentMemberIds: Set<Long>,
     currentUserId: Long,
+    grouping: MapRegionGrouping = MapRegionGrouping(),
 ): PartyMapOverviewPayload =
     PartyMapOverviewPayload(
         memberCount = currentMemberIds.size,
-        country = cells(trips, recordsByTripId, currentMemberIds, currentUserId) { COUNTRY_CODE }.singleOrNull(),
-        provinces = cells(trips, recordsByTripId, currentMemberIds, currentUserId) { it.take(2) },
-        municipalities = cells(trips, recordsByTripId, currentMemberIds, currentUserId) { it },
+        country =
+            cells(trips, recordsByTripId, currentMemberIds, currentUserId) { grouping.countryCode }
+                .singleOrNull(),
+        provinces = cells(trips, recordsByTripId, currentMemberIds, currentUserId, grouping.provinceCode),
+        municipalities =
+            cells(trips, recordsByTripId, currentMemberIds, currentUserId) { code ->
+                code.takeUnless { it == grouping.countryCode }
+            },
     )
-
-/** 0단계 칸의 코드. 프론트는 전국 폴리곤 하나에 이 코드를 매칭한다. */
-private const val COUNTRY_CODE = "KR"
 
 /**
  * [groupKey]로 핀을 묶어 칸을 만든다. 핀이 없으면 빈 목록이라 country가 자연히 null이 된다.
@@ -45,11 +47,12 @@ private fun cells(
     recordsByTripId: Map<Long, List<TripRecord>>,
     currentMemberIds: Set<Long>,
     currentUserId: Long,
-    groupKey: (String) -> String,
+    groupKey: (String) -> String?,
 ): List<MapCellPayload> =
     trips
         .groupBy { groupKey(it.regionCode) }
-        .map { (regionCode, cellTrips) ->
+        .mapNotNull { (regionCode, cellTrips) ->
+            if (regionCode == null) return@mapNotNull null
             val cellRecords = cellTrips.flatMap { recordsByTripId[requireNotNull(it.id)].orEmpty() }
 
             MapCellPayload(

@@ -36,13 +36,23 @@ class VisitedRegionRowMapper(
     private fun member(rs: ResultSet): UserPayload? {
         val id = rs.getLong("member_id")
         if (rs.wasNull()) return null
-        return UserPayload(id, rs.getString("member_nickname"), rs.getLong("member_profile_image"))
+        return UserPayload(
+            id,
+            rs.getString("member_nickname"),
+            rs.getLong("member_profile_image"),
+            defaultCountryCode = rs.getString("member_default_country_code"),
+        )
     }
 
     private fun uploader(rs: ResultSet): ServiceUser? {
         val id = rs.getLong("uploader_id")
         if (rs.wasNull()) return null
-        return ServiceUser(id, rs.getString("uploader_nickname"), rs.getLong("uploader_profile_image"))
+        return ServiceUser(
+            id,
+            rs.getString("uploader_nickname"),
+            rs.getLong("uploader_profile_image"),
+            defaultCountryCode = rs.getString("uploader_default_country_code"),
+        )
     }
 
     private fun image(rs: ResultSet): ImagePayload? {

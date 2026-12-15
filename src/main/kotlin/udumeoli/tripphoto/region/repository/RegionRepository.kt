@@ -8,7 +8,12 @@ import udumeoli.tripphoto.region.entity.Region
  * save/delete가 새어 나가지 않도록 CrudRepository를 상속하지 않고 필요한 조회만 열어둔다.
  */
 interface RegionRepository : Repository<Region, String> {
-    fun existsByRegionCode(regionCode: String): Boolean
+    fun existsByRegionCodeAndRecordableTrue(regionCode: String): Boolean
+
+    fun existsByRegionCodeAndRegionLevel(
+        regionCode: String,
+        regionLevel: String,
+    ): Boolean
 
     fun findAll(): List<Region>
 }

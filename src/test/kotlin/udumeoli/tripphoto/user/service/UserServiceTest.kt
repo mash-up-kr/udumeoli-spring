@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test
 import udumeoli.tripphoto.common.graphql.GraphQlDomainException
 import udumeoli.tripphoto.common.graphql.GraphQlErrorCode
 import udumeoli.tripphoto.image.service.ImageService
+import udumeoli.tripphoto.region.repository.RegionRepository
 import udumeoli.tripphoto.user.entity.ServiceUser
 import udumeoli.tripphoto.user.repository.ServiceUserRepository
 import java.util.Optional
@@ -24,7 +25,13 @@ class UserServiceTest {
     fun setUp() {
         serviceUserRepository = mockk()
         imageService = mockk()
-        userService = UserService(serviceUserRepository, imageService, "http://localhost:8080")
+        userService =
+            UserService(
+                serviceUserRepository,
+                imageService,
+                "http://localhost:8080",
+                mockk<RegionRepository>(),
+            )
     }
 
     @Test

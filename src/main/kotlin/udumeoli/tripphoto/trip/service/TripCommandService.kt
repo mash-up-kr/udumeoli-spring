@@ -45,7 +45,7 @@ class TripCommandService(
         input: CreateTripInput,
     ): TripPayload {
         partyQueryService.requireMember(input.partyId, currentUserId)
-        if (!regionRepository.existsByRegionCode(input.regionCode)) {
+        if (!regionRepository.existsByRegionCodeAndRecordableTrue(input.regionCode)) {
             throw GraphQlDomainException(
                 GraphQlErrorCode.REGION_NOT_FOUND,
                 "error.region.not-found",

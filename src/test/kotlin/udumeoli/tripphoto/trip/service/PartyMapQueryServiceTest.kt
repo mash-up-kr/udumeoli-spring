@@ -13,6 +13,7 @@ import udumeoli.tripphoto.common.entity.AuditMetadata
 import udumeoli.tripphoto.common.graphql.GraphQlDomainException
 import udumeoli.tripphoto.common.graphql.GraphQlErrorCode
 import udumeoli.tripphoto.party.service.PartyQueryService
+import udumeoli.tripphoto.region.service.RegionNameService
 import udumeoli.tripphoto.trip.entity.Trip
 import udumeoli.tripphoto.trip.entity.TripKeyword
 import udumeoli.tripphoto.trip.entity.TripRecord
@@ -32,11 +33,16 @@ class PartyMapQueryServiceTest {
         tripRecordRepository = mockk()
         partyQueryService = mockk()
 
+        val regionNameService = mockk<RegionNameService>()
+        every { regionNameService.countryCode(any()) } returns "KR"
+        every { regionNameService.provinceCode(any()) } answers { firstArg<String>().take(2) }
+
         partyMapQueryService =
             PartyMapQueryService(
                 tripRepository = tripRepository,
                 tripRecordRepository = tripRecordRepository,
                 partyQueryService = partyQueryService,
+                regionNameService = regionNameService,
             )
     }
 
@@ -51,13 +57,13 @@ class PartyMapQueryServiceTest {
             .isInstanceOf(GraphQlDomainException::class.java)
             .extracting { (it as GraphQlDomainException).code }
             .isEqualTo(GraphQlErrorCode.FORBIDDEN)
-        verify(exactly = 0) { tripRepository.findAllByPartyId(any()) }
+        verify(exactly = 0) { tripRepository.findAllByPartyIdAndCountryCode(any(), any(), any()) }
     }
 
     @Test
     fun `여행이 없으면 기록 조회를 생략하고 빈 집계를 준다`() {
         every { partyQueryService.requireMember(7L, 101L) } just Runs
-        every { tripRepository.findAllByPartyId(7L) } returns emptyList()
+        every { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) } returns emptyList()
         every { partyQueryService.memberUserIdsInJoinOrder(7L) } returns listOf(101L, 102L, 103L, 104L)
 
         val overview = partyMapQueryService.mapOverview(currentUserId = 101L, partyId = 7L)
@@ -77,7 +83,7 @@ class PartyMapQueryServiceTest {
                 pin(id = 2, regionCode = "32040"),
             )
         every { partyQueryService.requireMember(7L, 101L) } just Runs
-        every { tripRepository.findAllByPartyId(7L) } returns trips
+        every { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) } returns trips
         every { partyQueryService.memberUserIdsInJoinOrder(7L) } returns listOf(101L, 102L, 103L, 104L)
         every { tripRecordRepository.findAllByTripIdIn(listOf(1L, 2L)) } returns
             listOf(
@@ -91,7 +97,7 @@ class PartyMapQueryServiceTest {
         assertThat(overview.municipalities.map { it.regionCode }).containsExactly("32030", "32040")
         assertThat(overview.provinces.single().regionCode).isEqualTo("32")
         assertThat(requireNotNull(overview.country).recordedMemberCount).isEqualTo(2)
-        verify(exactly = 1) { tripRepository.findAllByPartyId(7L) }
+        verify(exactly = 1) { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) }
         verify(exactly = 1) { tripRecordRepository.findAllByTripIdIn(any()) }
         verify(exactly = 1) { partyQueryService.memberUserIdsInJoinOrder(7L) }
     }
@@ -99,7 +105,7 @@ class PartyMapQueryServiceTest {
     @Test
     fun `회색 여부는 요청한 사람 기준으로 계산된다`() {
         val trips = listOf(pin(id = 1, regionCode = "32030"))
-        every { tripRepository.findAllByPartyId(7L) } returns trips
+        every { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) } returns trips
         every { partyQueryService.memberUserIdsInJoinOrder(7L) } returns listOf(101L, 102L)
         every { tripRecordRepository.findAllByTripIdIn(listOf(1L)) } returns
             listOf(record(id = 11, tripId = 1L, memberId = 101L))
@@ -122,14 +128,14 @@ class PartyMapQueryServiceTest {
         val tripIds = trips.map { requireNotNull(it.id) }
         val records = tripIds.map { tripId -> record(id = tripId + 1000, tripId = tripId, memberId = 101L) }
         every { partyQueryService.requireMember(7L, 101L) } just Runs
-        every { tripRepository.findAllByPartyId(7L) } returns trips
+        every { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) } returns trips
         every { partyQueryService.memberUserIdsInJoinOrder(7L) } returns listOf(101L, 102L, 103L, 104L)
         every { tripRecordRepository.findAllByTripIdIn(tripIds) } returns records
 
         val overview = partyMapQueryService.mapOverview(currentUserId = 101L, partyId = 7L)
 
         assertThat(requireNotNull(overview.country).regionCount).isEqualTo(tripCount)
-        verify(exactly = 1) { tripRepository.findAllByPartyId(7L) }
+        verify(exactly = 1) { tripRepository.findAllByPartyIdAndCountryCode(7L, any(), null) }
         verify(exactly = 1) { tripRecordRepository.findAllByTripIdIn(any()) }
         verify(exactly = 1) { partyQueryService.memberUserIdsInJoinOrder(7L) }
     }

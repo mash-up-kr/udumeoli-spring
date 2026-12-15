@@ -62,7 +62,7 @@ class TripCommandServiceTest {
             )
 
         every { partyQueryService.requireMember(PARTY_ID, ME) } just Runs
-        every { regionRepository.existsByRegionCode(any()) } returns true
+        every { regionRepository.existsByRegionCodeAndRecordableTrue(any()) } returns true
         every { tripQueryService.toPayload(ME, any()) } returns mockk<TripPayload>()
         every { tripImageWriter.setImages(any(), any()) } just Runs
     }
@@ -134,7 +134,7 @@ class TripCommandServiceTest {
 
     @Test
     fun `존재하지 않는 지역이면 거절하고 핀을 만들지 않는다`() {
-        every { regionRepository.existsByRegionCode("99999") } returns false
+        every { regionRepository.existsByRegionCodeAndRecordableTrue("99999") } returns false
 
         val thrown =
             catchThrowable {

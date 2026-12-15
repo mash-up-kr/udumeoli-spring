@@ -1,6 +1,7 @@
 package udumeoli.tripphoto.region.service
 
 import org.springframework.stereotype.Service
+import udumeoli.tripphoto.region.RegionCodes
 import udumeoli.tripphoto.region.entity.Region
 import udumeoli.tripphoto.region.repository.RegionRepository
 import java.util.Locale
@@ -14,8 +15,36 @@ class RegionNameService(
         regionRepository.findAll().associateBy { it.regionCode }
     }
 
-    fun all(locale: Locale): List<RegionNamePayload> =
+    fun all(
+        locale: Locale,
+        countryCode: String = RegionCodes.KOREA,
+    ): List<RegionNamePayload> =
+        catalog(locale) {
+            it.countryCode == countryCode && it.recordable && it.regionLevel != "country"
+        }
+
+    fun countryCode(regionCode: String): String? = regionsByCode[regionCode]?.countryCode
+
+    /** 한국의 기존 도 집계 코드는 유지하고, 해외는 명시적으로 등록된 상위 행정구역만 사용한다. */
+    fun provinceCode(regionCode: String): String? {
+        val region = regionsByCode[regionCode] ?: return null
+        return if (region.countryCode == RegionCodes.KOREA) {
+            regionCode.take(2)
+        } else {
+            val visited = mutableSetOf<String>()
+            generateSequence(region) { it.parentRegionCode?.let(regionsByCode::get) }
+                .takeWhile { visited.add(it.regionCode) }
+                .firstOrNull { it.regionLevel == "province" }
+                ?.regionCode
+        }
+    }
+
+    private fun catalog(
+        locale: Locale,
+        include: (Region) -> Boolean,
+    ): List<RegionNamePayload> =
         regionsByCode.values
+            .filter(include)
             .sortedBy { it.regionCode }
             .map { region ->
                 RegionNamePayload(
@@ -23,18 +52,17 @@ class RegionNameService(
                     name = localizedName(region, locale),
                     nameKo = region.regionName,
                     nameEn = region.nameEng ?: region.regionName,
+                    countryCode = region.countryCode,
+                    parentRegionCode = region.parentRegionCode,
+                    level = region.regionLevel,
+                    recordable = region.recordable,
                 )
             }
 
     fun name(
         regionCode: String,
         locale: Locale,
-    ): String =
-        if (regionCode == COUNTRY_CODE) {
-            if (locale.language == Locale.ENGLISH.language) "South Korea" else "대한민국"
-        } else {
-            regionsByCode[regionCode]?.let { localizedName(it, locale) } ?: regionCode
-        }
+    ): String = regionsByCode[regionCode]?.let { localizedName(it, locale) } ?: regionCode
 
     private fun localizedName(
         region: Region,
@@ -45,10 +73,6 @@ class RegionNameService(
         } else {
             region.regionName
         }
-
-    private companion object {
-        const val COUNTRY_CODE = "KR"
-    }
 }
 
 data class RegionNamePayload(
@@ -56,4 +80,8 @@ data class RegionNamePayload(
     val name: String,
     val nameKo: String,
     val nameEn: String,
+    val countryCode: String,
+    val parentRegionCode: String?,
+    val level: String,
+    val recordable: Boolean,
 )

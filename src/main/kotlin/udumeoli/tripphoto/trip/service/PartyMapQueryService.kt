@@ -3,6 +3,8 @@ package udumeoli.tripphoto.trip.service
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import udumeoli.tripphoto.party.service.PartyQueryService
+import udumeoli.tripphoto.region.RegionCodes
+import udumeoli.tripphoto.region.service.RegionNameService
 import udumeoli.tripphoto.trip.dto.PartyMapOverviewPayload
 import udumeoli.tripphoto.trip.repository.TripRecordRepository
 import udumeoli.tripphoto.trip.repository.TripRepository
@@ -23,15 +25,17 @@ class PartyMapQueryService(
     private val tripRepository: TripRepository,
     private val tripRecordRepository: TripRecordRepository,
     private val partyQueryService: PartyQueryService,
+    private val regionNameService: RegionNameService,
 ) {
     @Transactional(readOnly = true)
     fun mapOverview(
         currentUserId: Long,
         partyId: Long,
+        countryCode: String? = null,
     ): PartyMapOverviewPayload {
         partyQueryService.requireMember(partyId, currentUserId)
 
-        val allTrips = tripRepository.findAllByPartyId(partyId)
+        val allTrips = tripRepository.findAllByPartyIdAndCountryCode(partyId, currentUserId, countryCode)
         val currentMemberIds = partyQueryService.memberUserIdsInJoinOrder(partyId).toSet()
         // 핀이 없으면 기록도 없다 — 빈 IN 절로 DB를 한 번 더 왕복하지 않는다.
         val recordsByTripId =
@@ -48,6 +52,14 @@ class PartyMapQueryService(
         // 남아 있더라도 지도가 터지지 않도록 여기서 걸러 낸다.
         val trips = allTrips.filter { !recordsByTripId[requireNotNull(it.id)].isNullOrEmpty() }
 
-        return aggregate(trips, recordsByTripId, currentMemberIds, currentUserId)
+        // 필터된 핀의 국가를 사용하므로 기본 국가를 읽기 위한 추가 SQL은 필요 없다.
+        val selectedCountry = countryCode ?: trips.firstOrNull()?.let { regionNameService.countryCode(it.regionCode) }
+        return aggregate(
+            trips,
+            recordsByTripId,
+            currentMemberIds,
+            currentUserId,
+            MapRegionGrouping(selectedCountry ?: RegionCodes.KOREA, regionNameService::provinceCode),
+        )
     }
 }

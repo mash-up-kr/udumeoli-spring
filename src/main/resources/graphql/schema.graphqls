@@ -29,7 +29,7 @@
 # - 키워드는 핀이 아니라 기록마다 붙는다 — 같은 지역이라도 올리는 사람이 각자 고른다.
 # - 재방문·회차 개념은 없다. 같은 지역에 다시 올리면 그 핀의 내 기록이 새 값으로 바뀐다.
 # - regionCode는 숫자가 아니라 문자열이다. 자릿수가 레벨마다 다르고(광역시·도 2자리, 시·군·구 5자리)
-#   프론트 GeoJSON의 properties.code와 그대로 대조해야 하므로, 숫자로 바꿔 선행 0이 날아가면 안 된다.
+#   한국의 기존 코드는 유지한다. 해외 국가는 ISO alpha-2, 향후 도시는 국가 접두사의 별도 코드를 사용한다.
 #
 # [이미지 업로드 플로우]
 # - createImageUploadUrl → 프론트가 uploadUrl로 PUT 업로드 → imageId를 createTrip/recordTrip에 전달.
@@ -46,8 +46,8 @@ scalar Date
 scalar DateTime
 
 type Query {
-    "전체 지역 코드와 요청 언어(Accept-Language)에 따른 지역명. nameKo/nameEn은 언어와 무관한 고정 이름."
-    regions: [RegionName!]!
+    "지정 국가의 기록 가능한 하위 지역과 번역명. 국가 자체는 제외. 생략 시 사용자 기본 국가. 기존 사용자의 기본 국가는 KR."
+    regions(countryCode: String): [RegionName!]!
 
     """
     내 프로필 (토큰 기준).
@@ -72,7 +72,7 @@ type Query {
     팟이 찍은 핀 전체 목록.
     정렬: 나중에 찍힌 핀이 위로 (createdAt 내림차순).
     """
-    partyTrips(partyId: ID!): [Trip!]!
+    partyTrips(partyId: ID!, countryCode: String): [Trip!]!
 
     """
     지역 상세 화면(멤버 카드 그리드 + 키워드 칩)이 쓰는 조회.
@@ -87,17 +87,20 @@ type Query {
     지역마다 "n/N명" 기록 인원과 멤버별 자리(slots), 내 미기록 여부가 함께 온다.
     정렬: 나중에 찍힌 핀이 위로.
     """
-    partyVisitedRegions(partyId: ID!): [VisitedRegion!]!
+    partyVisitedRegions(partyId: ID!, countryCode: String): [VisitedRegion!]!
 
     """
     팟 지도 — 줌 0~3단계 집계를 한 번에 내려준다.
     줌·이동으로는 재호출하지 않는다. 여행 등록/삭제 후에만 다시 부른다.
     내가 멤버가 아니면 FORBIDDEN.
     """
-    partyMapOverview(partyId: ID!): PartyMapOverview!
+    partyMapOverview(partyId: ID!, countryCode: String): PartyMapOverview!
 
-    "팟의 여행 전체 집계 (리캡 이미지용)"
-    partyTripStats(partyId: ID!): TripStats!
+    "기록이 있는 국가 목록. 국가·도시 기록을 국가별로 묶고 멤버별 최신 사진을 반환한다."
+    partyVisitedCountries(partyId: ID!): [VisitedCountry!]!
+
+    "지정 국가의 여행 집계 (리캡 이미지용). 국가 생략 시 사용자 기본 국가."
+    partyTripStats(partyId: ID!, countryCode: String): TripStats!
 }
 
 type Mutation {
@@ -213,6 +216,8 @@ type User {
     [주의] 현재 me 쿼리에서만 채워진다. 다른 곳(파티 멤버 등)의 User는 항상 null.
     """
     profileImageUrl: String
+    "국가를 생략한 조회에 적용할 기본 국가 코드. 기존 사용자와 신규 가입자의 초기값은 KR."
+    defaultCountryCode: String!
 }
 
 type Party {
@@ -253,13 +258,19 @@ enum TripKeyword {
     PHOTO
 }
 
-"지역명 사전. regionCode는 GeoJSON의 properties.code와 같다."
+"지역명 사전. 한국 기존 코드는 유지한다. 지도 데이터의 코드 매핑은 별도 계약을 따른다."
 type RegionName {
     regionCode: String!
     "Accept-Language에 따라 선택된 이름."
     name: String!
     nameKo: String!
     nameEn: String!
+    countryCode: String!
+    parentRegionCode: String
+    "country | province | metro | city | county"
+    level: String!
+    "신규 핀을 생성할 수 있는 지역인지 여부."
+    recordable: Boolean!
 }
 
 "팟이 한 지역에 찍은 핀. 팟·지역 조합마다 하나뿐이고, 키워드·사진·코멘트는 records에 담긴다."
@@ -308,6 +319,20 @@ type VisitedRegion {
     hasUnrecordedTrip: Boolean!
 }
 
+"여행 국가 카드. 같은 나라의 국가·도시 기록은 한 국가로 묶는다."
+type VisitedCountry {
+    countryCode: String!
+    "Accept-Language에 따른 국가명."
+    countryName: String!
+    memberCount: Int!
+    "국가 안에 사진이 있는 현재 멤버 수. 같은 멤버의 여러 도시 기록은 한 번만 센다."
+    recordedMemberCount: Int!
+    "멤버 가입 순서. 멤버별 가장 최근 업로드 사진 한 장 또는 null."
+    slots: [RegionMemberSlot!]!
+    "이 국가 전체에 내 기록이 하나도 없으면 true."
+    hasUnrecordedTrip: Boolean!
+}
+
 "지역 카드의 멤버 자리 하나."
 type RegionMemberSlot {
     member: User!
@@ -329,7 +354,7 @@ type Image {
 
 """
 리캡 카드용 통계.
-확정 문구는 "{국가명}에서 {N}개의 핀을 만들었어요" — 여기서 N이 regionCount다. (국가명은 MVP 기준 "대한민국" 고정)
+"{국가명}에서 {N}개의 핀을 만들었어요" — 지정한 국가의 핀 수가 regionCount다. 국가를 생략하면 사용자 기본 국가를 사용한다.
 """
 type TripStats {
     "\"N개의 핀\" — 팟이 찍은 핀 수. 핀은 지역마다 하나라 곧 다녀온 지역 수다."
@@ -343,7 +368,7 @@ type TripStats {
 type PartyMapOverview {
     "\"n/N\" 배지의 분모. 칸마다 같은 값이라 여기 한 번만 둔다."
     memberCount: Int!
-    "0단계 — 전국을 하나로 묶은 칸. 여행이 하나도 없으면 null."
+    "지정 국가의 기록을 묶은 칸. 기록이 없으면 null."
     country: MapCell
     "1단계 — 시·도 단위. 방문한 시·도만 담긴다. regionCode 오름차순."
     provinces: [MapCell!]!
@@ -355,12 +380,13 @@ type PartyMapOverview {
 type MapCell {
     """
     프론트 GeoJSON의 properties.code와 대조할 코드.
-    country는 "KR" 고정, provinces는 2자리, municipalities는 trip에 기록된 값 그대로다.
+    country는 국가 코드다. 국내 provinces는 기존 2자리 코드를 유지한다.
+    해외 provinces는 등록된 상위 행정구역 코드, municipalities는 국가 자체 기록을 제외한 하위 지역 코드다.
     [주의] 광역시 여행은 municipalities에도 2자리 코드("11")로 들어온다.
     자릿수가 곧 폴리곤 출처다 — 2자리는 시·도 GeoJSON, 5자리는 시·군·구 GeoJSON에서 찾는다.
     """
     regionCode: String!
-    "Accept-Language에 따른 지역명. country(KR)는 대한민국/South Korea."
+    "Accept-Language에 따른 지역명."
     regionName: String!
     "대표 키워드 스티커. 최빈 → 동률이면 키워드 이름 가나다순으로 가장 앞선 것(디저트·맛집·사진·액티비티·힐링 순)."
     keyword: TripKeyword!
@@ -388,6 +414,8 @@ input UpdateProfileInput {
     nickname: String!
     "미전달(null) 시 기존 값 유지. 프리셋 아바타 코드(1~4) 또는 업로드한 사진의 imageId."
     profileImage: ID
+    "미전달(null)이면 기존 기본 국가 유지. 국가 코드만 허용하고 도시 코드는 거부한다."
+    defaultCountryCode: String
 }
 
 input SubmitFeedbackInput {

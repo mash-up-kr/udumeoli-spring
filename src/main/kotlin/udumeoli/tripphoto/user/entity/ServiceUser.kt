@@ -5,6 +5,7 @@ import org.springframework.data.relational.core.mapping.Column
 import org.springframework.data.relational.core.mapping.Embedded
 import org.springframework.data.relational.core.mapping.Table
 import udumeoli.tripphoto.common.entity.AuditMetadata
+import udumeoli.tripphoto.region.RegionCodes
 
 @Table("service_user")
 data class ServiceUser(
@@ -15,14 +16,18 @@ data class ServiceUser(
     val profileImage: Long,
     @Embedded.Empty(prefix = "")
     val auditMetadata: AuditMetadata = AuditMetadata(),
+    @Column("default_country_code")
+    val defaultCountryCode: String = RegionCodes.KOREA,
 ) {
     fun updateProfile(
         nickname: String,
         profileImage: Long?,
+        defaultCountryCode: String? = null,
     ): ServiceUser =
         copy(
             nickname = nickname,
             profileImage = profileImage ?: this.profileImage,
+            defaultCountryCode = defaultCountryCode ?: this.defaultCountryCode,
         )
 
     companion object {

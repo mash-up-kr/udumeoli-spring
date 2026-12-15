@@ -14,6 +14,10 @@ data class Region(
     val regionCode: String,
     val regionName: String,
     val nameEng: String?,
+    val countryCode: String,
+    val parentRegionCode: String?,
+    val regionLevel: String,
+    val recordable: Boolean,
     @Embedded.Empty(prefix = "")
     val auditMetadata: AuditMetadata = AuditMetadata(),
 )

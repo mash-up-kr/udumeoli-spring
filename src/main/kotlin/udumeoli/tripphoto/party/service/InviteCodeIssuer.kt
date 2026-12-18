@@ -24,21 +24,19 @@ class InviteCodeIssuer(
         )
     }
 
+    // 새로 발급하는 코드는 숫자만 쓴다. 기존 영문+숫자 코드는 마이그레이션하지 않으므로
+    // InviteCode.parse는 옛 코드도 계속 받아들인다.
     private fun generateInviteCode(): InviteCode {
-        while (true) {
-            val code =
-                (1..InviteCode.LENGTH)
-                    .map { INVITE_CODE_ALPHABET[random.nextInt(INVITE_CODE_ALPHABET.length)] }
-                    .joinToString("")
-            if (code.any { it.isLetter() } && code.any { it.isDigit() }) {
-                return InviteCode.parse(code)
-            }
-        }
+        val code =
+            (1..InviteCode.LENGTH)
+                .map { INVITE_CODE_DIGITS[random.nextInt(INVITE_CODE_DIGITS.length)] }
+                .joinToString("")
+        return InviteCode.parse(code)
     }
 
     companion object {
         private const val INVITE_CODE_GENERATION_ATTEMPTS = 10
-        private const val INVITE_CODE_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz"
+        private const val INVITE_CODE_DIGITS = "0123456789"
         private val random = SecureRandom()
     }
 }

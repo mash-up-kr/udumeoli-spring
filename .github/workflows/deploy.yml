@@ -1,9 +1,9 @@
 name: Deploy
 
+# 운영 배포는 자동으로 돌지 않는다. main 머지는 개발 서버(deploy-dev.yml)로만 나가고,
+# 개발 서버에서 검증한 뒤 Actions 화면의 "Run workflow"에서 브랜치/태그를 골라 직접 실행한다.
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:   # Actions UI에서 브랜치 골라 수동 배포 (dev 검증용)
+  workflow_dispatch:
 
 jobs:
   build-and-deploy:
